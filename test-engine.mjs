@@ -1,5 +1,5 @@
 // test-engine.mjs — verify dsh-xiaofei-memory engine modules against PRD acceptance.
-import { openMemoryDb, closeMemoryDb, addMemory, searchMemories, graphExpand, countMemories, metaGet, metaSet, getMemory, purgeArchived, archiveMemory, restoreMemory, updateMemoryText } from "./src/db.js";
+import { openMemoryDb, closeMemoryDb, addMemory, countLayerSince, searchMemories, graphExpand, countMemories, metaGet, metaSet, getMemory, purgeArchived, archiveMemory, restoreMemory, updateMemoryText } from "./src/db.js";
 import { retrieveForPrompt } from "./src/retrieval.js";
 import { CaptureTracker } from "./src/capture.js";
 import { FeedbackManager } from "./src/feedback.js";
@@ -704,21 +704,49 @@ console.log("== 7q. editing a memory keeps it the same memory ==");
   check("an edit is capped like a write", capped <= 401, `len=${capped}`);
 }
 
-console.log("== 7r. the pass fires on a watermark, not just the clock ==");
+console.log("== 7r. the pass fires on accumulation, not absolute size ==");
 {
   const H = 3600 * 1000;
+  // The first version counted the whole recent layer. A layer that is
+  // permanently above the watermark then queued a pass after every capture and
+  // distilled nothing — the live store held 199 rows against a watermark of 50
+  // with zero rows added since the last pass.
+  check("nothing accumulated stays quiet",
+    watermarkReached({ pending: 0, watermark: 50, lastAt: 0, now: 1000, minIntervalMs: 6 * H }) === false);
   check("below the watermark stays quiet",
-    watermarkReached({ recent: 49, watermark: 50, lastAt: 0, now: 1000, minIntervalMs: 6 * H }) === false);
+    watermarkReached({ pending: 49, watermark: 50, lastAt: 0, now: 1000, minIntervalMs: 6 * H }) === false);
   check("reaching the watermark triggers on the first pass",
-    watermarkReached({ recent: 50, watermark: 50, lastAt: 0, now: 1000, minIntervalMs: 6 * H }) === true);
+    watermarkReached({ pending: 50, watermark: 50, lastAt: 0, now: 1000, minIntervalMs: 6 * H }) === true);
   check("a too-recent pass defers",
-    watermarkReached({ recent: 80, watermark: 50, lastAt: 1000, now: 1000 + 5 * H, minIntervalMs: 6 * H }) === false);
+    watermarkReached({ pending: 80, watermark: 50, lastAt: 1000, now: 1000 + 5 * H, minIntervalMs: 6 * H }) === false);
   check("a stale pass triggers again",
-    watermarkReached({ recent: 80, watermark: 50, lastAt: 1000, now: 1000 + 7 * H, minIntervalMs: 6 * H }) === true);
+    watermarkReached({ pending: 80, watermark: 50, lastAt: 1000, now: 1000 + 7 * H, minIntervalMs: 6 * H }) === true);
   check("a non-positive watermark disables the trigger",
-    watermarkReached({ recent: 100, watermark: 0, lastAt: 0, now: 1000, minIntervalMs: 6 * H }) === false);
+    watermarkReached({ pending: 100, watermark: 0, lastAt: 0, now: 1000, minIntervalMs: 6 * H }) === false);
   check("a garbage interval falls back to six hours",
-    watermarkReached({ recent: 80, watermark: 50, lastAt: 1000, now: 1000 + 5 * H, minIntervalMs: 0 }) === false);
+    watermarkReached({ pending: 80, watermark: 50, lastAt: 1000, now: 1000 + 5 * H, minIntervalMs: 0 }) === false);
+
+  // The counter the trigger reads. Rows are inserted directly with explicit
+  // timestamps: `addMemory` merges similar rows, which would silently turn three
+  // fixture rows into one and make the assertion pass for the wrong reason.
+  const role = "watermark-role";
+  const insRow = db.prepare(
+    "INSERT INTO memories (id, role_id, layer, content, entities, strength, created_at, status) VALUES (?, ?, 'recent', ?, '[]', 1.0, ?, 'active')"
+  );
+  const cutoff = Date.now();
+  insRow.run("wm_old_1", role, "水位线样本：截止之前的旧行", cutoff - 60_000);
+  insRow.run("wm_new_1", role, "水位线样本：截止之后的新行一", cutoff + 1_000);
+  insRow.run("wm_new_2", role, "水位线样本：截止之后的新行二", cutoff + 2_000);
+  check("accumulation counts only rows added since the cut-off",
+    countLayerSince(db, "recent", cutoff) === 2, String(countLayerSince(db, "recent", cutoff)));
+  check("a zero cut-off counts the whole layer",
+    countLayerSince(db, "recent", 0) > 2, String(countLayerSince(db, "recent", 0)));
+
+  // Writing a memory must not put filler entities into the index.
+  const noisy = addMemory(db, { roleId: role, layer: "recent", content: "现在这个已经可以说是没什么问题了" });
+  const entityRows = db.prepare("SELECT entity FROM entity_index WHERE memory_id = ?").all(noisy.id).map((r) => r.entity);
+  check("filler entities are not indexed",
+    !entityRows.some((e) => ["现在", "这个", "已经", "什么"].includes(e)), JSON.stringify(entityRows));
 }
 
 console.log("== 8. Performance (PRD acceptance #4) ==");

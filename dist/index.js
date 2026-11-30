@@ -500,8 +500,10 @@ function closeMemoryDb(db) {
   } catch {
   }
 }
-function countLayerActive(db, layer) {
-  const row = db.prepare("SELECT COUNT(*) AS n FROM memories WHERE status = 'active' AND layer = ?").get(layer);
+function countLayerSince(db, layer, sinceMs) {
+  const since = Number(sinceMs);
+  const sql = Number.isFinite(since) && since > 0 ? "SELECT COUNT(*) AS n FROM memories WHERE status = 'active' AND layer = ? AND created_at > ?" : "SELECT COUNT(*) AS n FROM memories WHERE status = 'active' AND layer = ?";
+  const row = Number.isFinite(since) && since > 0 ? db.prepare(sql).get(layer, since) : db.prepare(sql).get(layer);
   return row ? row.n : 0;
 }
 function countMemories(db) {
@@ -584,6 +586,7 @@ function replaceEntities(db, memoryId, entities, content = "") {
     "INSERT OR IGNORE INTO entity_index (entity, memory_id, confidence) VALUES (?, ?, ?)"
   );
   for (const e of Array.from(new Set(entities)).slice(0, 20)) {
+    if (!isMeaningfulEntity(e)) continue;
     ins.run(e, memoryId, entityConfidence(e, content));
   }
 }
@@ -599,6 +602,7 @@ function sanitizeEntities(entities) {
   for (const raw of Array.isArray(entities) ? entities : []) {
     const value = scrubSecrets(String(raw ?? "")).trim();
     if (!value || value.includes("***")) continue;
+    if (!isMeaningfulEntity(value)) continue;
     out.push(value);
   }
   return out;
@@ -1606,8 +1610,8 @@ function detectCorrection(text) {
 }
 
 // src/sleep-trigger.js
-function watermarkReached({ recent, watermark, lastAt, now: now2, minIntervalMs }) {
-  const rows = Number(recent);
+function watermarkReached({ pending, watermark, lastAt, now: now2, minIntervalMs }) {
+  const rows = Number(pending);
   const mark = Number(watermark);
   if (!Number.isFinite(mark) || mark <= 0) return false;
   if (!Number.isFinite(rows) || rows < mark) return false;
@@ -2296,7 +2300,7 @@ var Config = z.object({
     { id: "work-assistant", name: "\u5F00\u53D1A", description: "\u4EFB\u52A1\u6D41\u8F6C\u4E0E\u591A\u89D2\u8272\u534F\u4F5C", enabled: true }
   ]).volatile()
 });
-var BUILD_STAMP = true ? "20261128103501" : "dev";
+var BUILD_STAMP = true ? "20261130011945" : "dev";
 var LAST_SLEEP_KEY = "meta.lastSleepAt";
 var RECALL_STATS_KEY = "meta.recallStats";
 var EMPTY_RECALL_STATS = '{"count":0,"corrections":0}';
@@ -2523,11 +2527,11 @@ async function apply(ctx, config) {
   maybeTriggerSleep = () => {
     try {
       if (!config.enabled) return;
-      const recent = countLayerActive(db, "recent");
       const now2 = Date.now();
       const last = Number(metaGet(db, LAST_SLEEP_KEY) ?? 0);
+      const pending = countLayerSince(db, "recent", last);
       if (!watermarkReached({
-        recent,
+        pending,
         watermark: config.sleepWatermark,
         lastAt: last,
         now: now2,
@@ -2539,7 +2543,7 @@ async function apply(ctx, config) {
         sleepQueued = false;
         void doSleep();
       });
-      logger?.info?.(`dsh-xiaofei-memory: recent layer reached ${recent}; queued a distillation pass`);
+      logger?.info?.(`dsh-xiaofei-memory: ${pending} new recent rows since the last pass; queued a distillation pass`);
     } catch {
     }
   };

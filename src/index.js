@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import z from "@deepseek-ai/schemastery";
 
-import { openMemoryDb, closeMemoryDb, countMemories, countLayerActive, addMemory, metaGet, metaSet, touchAccessed, withTransaction, restoreMemory, archiveMemory, isSeedMemoryId, updateMemoryText, SOUL_DIGEST_ID, searchMemories } from "./db.js";
+import { openMemoryDb, closeMemoryDb, countMemories, countLayerSince, addMemory, metaGet, metaSet, touchAccessed, withTransaction, restoreMemory, archiveMemory, isSeedMemoryId, updateMemoryText, SOUL_DIGEST_ID, searchMemories } from "./db.js";
 import { retrieveForPrompt } from "./retrieval.js";
 import { isRoleEnabled, roleIdsForAgent } from "./roles.js";
 import { claimLease, releaseLease } from "./lease.js";
@@ -445,11 +445,13 @@ export async function apply(ctx, config) {
   maybeTriggerSleep = () => {
     try {
       if (!config.enabled) return;
-      const recent = countLayerActive(db, "recent");
       const now = Date.now();
       const last = Number(metaGet(db, LAST_SLEEP_KEY) ?? 0);
+      // Accumulation, not absolute size: a layer that is permanently large would
+      // otherwise queue a pass after every capture and distil nothing.
+      const pending = countLayerSince(db, "recent", last);
       if (!watermarkReached({
-        recent,
+        pending,
         watermark: config.sleepWatermark,
         lastAt: last,
         now,
@@ -461,7 +463,7 @@ export async function apply(ctx, config) {
         sleepQueued = false;
         void doSleep();
       });
-      logger?.info?.(`dsh-xiaofei-memory: recent layer reached ${recent}; queued a distillation pass`);
+      logger?.info?.(`dsh-xiaofei-memory: ${pending} new recent rows since the last pass; queued a distillation pass`);
     } catch { /* never block a turn */ }
   };
 

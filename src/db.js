@@ -4,7 +4,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { newId, now, timeDecay, similarity, queryCoverage, parseJsonList, toJsonList, normalizeContent, clamp, scrubSecrets, MAX_MEMORY_CHARS, extractEntities } from "./util.js";
+import { newId, now, timeDecay, similarity, queryCoverage, parseJsonList, toJsonList, normalizeContent, clamp, scrubSecrets, MAX_MEMORY_CHARS, extractEntities, isMeaningfulEntity } from "./util.js";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS memories (
@@ -304,6 +304,16 @@ export function closeMemoryDb(db) {
 }
 
 /** Count of active memories. */
+/** Rows added to a layer after `sinceMs` — the accumulation a watermark cares about. */
+export function countLayerSince(db, layer, sinceMs) {
+  const since = Number(sinceMs);
+  const sql = Number.isFinite(since) && since > 0
+    ? "SELECT COUNT(*) AS n FROM memories WHERE status = 'active' AND layer = ? AND created_at > ?"
+    : "SELECT COUNT(*) AS n FROM memories WHERE status = 'active' AND layer = ?";
+  const row = Number.isFinite(since) && since > 0 ? db.prepare(sql).get(layer, since) : db.prepare(sql).get(layer);
+  return row ? row.n : 0;
+}
+
 export function countLayerActive(db, layer) {
   const row = db.prepare("SELECT COUNT(*) AS n FROM memories WHERE status = 'active' AND layer = ?").get(layer);
   return row ? row.n : 0;
@@ -454,6 +464,12 @@ function replaceEntities(db, memoryId, entities, content = "") {
     "INSERT OR IGNORE INTO entity_index (entity, memory_id, confidence) VALUES (?, ?, ?)"
   );
   for (const e of Array.from(new Set(entities)).slice(0, 20)) {
+    // `extractEntities` emits every 2-4 character CJK window, which includes
+    // "现在", "什么", "已经" and the like. They were written into the index
+    // unfiltered, so 2479 of the live index's rows were noise and every group
+    // scan walked them. The reader side already filtered with
+    // `isMeaningfulEntity`; the writer never did.
+    if (!isMeaningfulEntity(e)) continue;
     ins.run(e, memoryId, entityConfidence(e, content));
   }
 }
@@ -489,6 +505,11 @@ function sanitizeEntities(entities) {
   for (const raw of Array.isArray(entities) ? entities : []) {
     const value = scrubSecrets(String(raw ?? "")).trim();
     if (!value || value.includes("***")) continue;
+    // `extractEntities` emits every 2-4 character CJK window, so "现在", "什么"
+    // and "已经" arrive here as candidates on almost every write. They were
+    // stored in the entities column, where readers had to filter them again and
+    // the group scan walked them every night.
+    if (!isMeaningfulEntity(value)) continue;
     out.push(value);
   }
   return out;

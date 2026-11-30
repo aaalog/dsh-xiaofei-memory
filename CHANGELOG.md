@@ -3,6 +3,75 @@
 All notable changes to `dsh-xiaofei-memory` are recorded here.
 Versioning follows semantic versioning; the plugin targets DSH `0.2.2-rc.3`.
 
+## 0.4.0 — 2026-11-30
+
+Twelve commits since 0.3.0, and the theme is the opposite of the last release:
+instead of adding surface, this one makes the existing machinery actually run —
+and deletes the part that never did.
+
+### Breaking changes
+
+- **The self-tuning loop is gone.** `evolution.js` never executed: `correctionTools`
+  defaults to empty, so `recallStats.corrections` was always zero. The module, its
+  call sites and its console display are deleted. `dampFactor` and `timeDecayFactor`
+  are plain configuration now, and `stats()` no longer returns an `evolution` field.
+- **Volatile settings are unwrapped generically.** The hand-written key list let
+  `extractionProvider` reach the model adapter as `"[object Object]"`, made
+  `enableSleepSummarizer` truthy whether it was set to true or false, and turned
+  `archiveRetentionDays` into `NaN`. All three are honoured now — check your config
+  if you had `enableSleepSummarizer: false` and it seemed to run anyway.
+- **A summariser reply is no longer automatically a memory.** Refusals ("无法准确
+  压缩…"), meta-commentary, questions, over-long replies and text sharing nothing
+  with its source are rejected; the group is left untouched and retried next pass.
+  The 0.3.x behaviour stored the refusal as a `core` memory.
+- **A qualifying group is distilled in batches.** The threshold is absolute while a
+  summary covers at most eight rows, so a group of ten to seventeen used to be
+  distilled once and leave two to nine rows stranded below the threshold for ever.
+- **Filler entities are no longer stored.** `现在`, `什么`, `已经`, `Elapsed` and
+  similar were written into the entities column and into the index on almost every
+  write. Existing rows were rewritten: 259 filler entities removed from 163 rows,
+  and 75 filler index rows dropped.
+- **Metabolism is watermark-driven.** `sleepWatermark` (default 50 new recent rows)
+  queues a pass after a capture, debounced by `sleepMinIntervalMs` (6 h). The clock
+  pass remains as a fallback for vacuum and archive cleanup.
+
+### Added
+
+- **Working LLM calls.** The host `llm` service exposes `stream()`, not
+  `complete()`; the caller looked only for `complete` and returned null when it was
+  absent, so capture extraction and the nightly summariser had never run. The
+  provider is now resolved from the configured model id (`provider` field, not
+  `id`), with `extractionProvider` to pin it explicitly.
+- **Diagnostics for the LLM path.** Every early return reports a reason —
+  `no-llm-service`, `no-route(model=…)`, `error-finish(provider/model)`,
+  `call-threw: …` — and the last few land in `meta.lastLlmError`. A feature that
+  failed silently had been indistinguishable from one that was never built.
+- **`memory_core_forget`**, two calls by design: preview the rows a query would
+  retire, then archive the same ids with `confirm: true`. Seeds and the identity
+  digest are refused; archiving keeps the seven-day window.
+- **`memory_core_update`**: rewrite the text in place, keeping id, `created_at` and
+  `origin_ids`, with the same scrubbing and length cap as a fresh write.
+- **Correction damping from the owner's words**: `记错了`, `不是这个`, `我说的是`,
+  `纠正一下` damp the memories injected on the previous turn (×0.85, restored after
+  fifteen minutes) and finally move `recallStats.corrections`.
+- **`sleepWatermark` / `sleepMinIntervalMs` / `extractionProvider`.**
+
+### Fixed
+
+- **`memory_core_forget` could not search** — a missing import made the first real
+  call answer `searchMemories is not defined`.
+- **A summary cut mid-sentence is stored without the cut** — trailing clause
+  separators are stripped, and a fragment too short to be a sentence is rejected.
+- **A merged row of equal length kept the OLD text**, so an update that only changed
+  a value silently kept the previous one.
+- **The entity index kept filler entities**, which inflated every group scan.
+
+### Notes
+
+- 432 assertions over 11 suites.
+- The console still has four tabs; collapsing it to a single overview is deferred to
+  0.4.1 so this release stays a behaviour release.
+
 ## 0.3.0 — 2026-11-25
 
 Twenty-five commits and roughly 9,900 added lines since 0.2.0. The theme is
