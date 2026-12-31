@@ -198,7 +198,13 @@ const NOISE_ENTITIES = new Set([
   // "elapsed" leaked in through the runtime trailer before it was stripped
   // (see INJECTED_TAIL in capture.js); kept here as a second line of defence
   // so any record captured by an older build cannot keep a graph node alive.
-  "elapsed", "preceding",
+"elapsed", "preceding",
+  // Measured on the live store (2026-12-31): after the 0.4.0 cleanup
+  // these still held links — the 2-4 char window emits pronouns, auxiliaries
+  // and sentence fragments such as 你要/不是我/已 经链. A word earns a place
+  // here only after it was seen in the live store without retrieval signal.
+  "你要", "自己", "不能", "使用", "应该", "还是", "一个", "你看", "你看看", "现在你", "在我", "为什", "为什么", "并且", "你把", "的是", "能不", "你可", "你可以", "好了", "现在我", "我已", "我已经", "那么", "这是", "你先", "我的", "那就", "不是", "不需", "不需要", "你的", "给我", "我看", "我要", "这次", "要的", "那你", "上下", "下文", "下的", "录下", "我们现", "们现", "但是", "我会", "不要", "现在这", "在这", "没有", "我想", "你自", "你重", "你重新", "你继", "你继续", "我们现在", "我们的", "你改", "有什么", "查下", "出来", "是不", "生成", "增加", "打开", "情况", "现在这个", "在这个", "你能", "来的", "是我", "先不", "处理", "整理", "保留", "就是", "先去", "the", "this", "your", "users", "administrator", "lead", "call", "treat", "column", "unknown", "sqlstate", "ask the user for approval", "never ask the user for approval",
+  "在你", "重新", "注意", "目录", "更新",
 ]);
 
 /**
