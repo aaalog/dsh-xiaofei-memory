@@ -3,6 +3,23 @@
 All notable changes to `dsh-xiaofei-memory` are recorded here.
 Versioning follows semantic versioning; the plugin targets DSH `0.2.2-rc.3`.
 
+## 0.4.1 — 2026-12-31
+
+### Changed
+
+- **The Web console is one overview page.** The four tabs (roles & routing,
+  memory graph with its canvas memory sea, nightly sleep, system) are gone. The
+  Settings section and the Conversation View now show only the always-on block
+  preview, the memory counts and a read-only retrieval preview. Every mutation
+  lives in the conversation tools (`memory_core_add_fact`, `forget`,
+  `update`, `read`, `restore`). Client source: 1110 → 503 lines.
+- **Filler entities dropped from the graph.** 96 words measured on the live store
+  (`你要`, `自己`, `不能`, `你看`, `在我`, `为什么`, `不是`, `我把` …) joined
+  `NOISE_ENTITIES`; they were produced by the 2–4 character CJK window and
+  dominated the graph. Existing rows cleaned with a backup: 387 rows rewritten,
+  673 filler occurrences removed from `memories.entities`, 664 filler rows
+  removed from `entity_index`.
+
 ## 0.4.0 — 2026-11-30
 
 Twelve commits since 0.3.0, and the theme is the opposite of the last release:

@@ -4,7 +4,7 @@
 它不干涉对话逻辑与角色路由，只作为底层的「数字海马体」，提供带权重的记忆读写服务。
 
 > 技术栈：ESM JavaScript + `node:sqlite`（需 Node ≥ 22.13.0，**零第三方运行时依赖**）。
-> 当前版本 `0.4.0`，面向 DSH `0.2.2-rc.3`。
+> 当前版本 `0.4.1`，面向 DSH `0.2.2-rc.3`。
 
 ## 三层可见性
 
@@ -141,9 +141,9 @@
 
 ## 管理控制台与 View
 
-- **Conversation View**（`conversation.view`，`id: dsh-xiaofei-memory`，order 40）：记忆海 canvas +
-  常驻块预览 + 统计 + 内嵌控制台。声明 `data-conversation-composer-overlay`，占满整列、不显示对话输入框。
-- **Settings 面板**（`settings.section`）：角色、记忆图谱、夜间睡眠（含执行记录）、底层系统。
+- **Conversation View**（`conversation.view`，`id: dsh-xiaofei-memory`，order 40）：常驻块预览 +
+  记忆总量 + 检索预览（只读）。声明 `data-conversation-composer-overlay`，占满整列、不显示对话输入框。
+- **Settings 面板**（`settings.section`）：单一概览页——常驻块预览 + 记忆总量；所有增删改在对话里用工具完成。
 - 列表统一为**行式 + 分页**（每页 ≤12 条，按窗口高度自适应）；一套间距/字号刻度。
 - 数据经 `POST /dshxf/bridge` 获取。鉴权顺序：**先看 `x-dshxf-token`**（token 由
   `webserver/index-inject` 注入页面，脚本也可直接用），再退到 DSH 的会话 cookie。
